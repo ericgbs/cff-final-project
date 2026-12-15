@@ -21,10 +21,22 @@ class Strategy:
     min_coverage = 0.9
 
     def compute_weights(self, window):
+        """Implemented by each strategy.
+
+        >>> Strategy().compute_weights(example_returns())
+        Traceback (most recent call last):
+        NotImplementedError
+        """
         raise NotImplementedError
 
     def clean(self, window):
-        """Drop permnos with patchy history in the window, then incomplete days."""
+        """Drop permnos with patchy history in the window, then incomplete days.
+
+        >>> window = example_returns()
+        >>> window.iloc[:5, 0] = float("nan")
+        >>> Strategy().clean(window).columns.tolist()
+        [2]
+        """
         coverage = window.notna().mean()
         return window.loc[:, coverage >= self.min_coverage].dropna()
 
@@ -38,6 +50,11 @@ class RollingMetrics(BacktestMetrics):
     """
 
     def __init__(self, risk_free_rate=RISK_FREE_RATE):
+        """Sharpe ratios use this annual risk-free rate.
+
+        >>> RollingMetrics(0.02).risk_free_rate
+        0.02
+        """
         self.risk_free_rate = risk_free_rate
 
     def set_returns(self, returns):
@@ -50,6 +67,11 @@ class RollingMetrics(BacktestMetrics):
         ratio better than the benchmark's for a portfolio that went bankrupt.
         So the series is cut at the wipeout and every metric describes only the
         days the money actually survived.
+
+        >>> metrics = RollingMetrics()
+        >>> metrics.set_returns(example_returns()[1])
+        >>> round(float(metrics.sharpe), 2), metrics.wipeout_date
+        (3.21, None)
         """
         returns = returns.sort_index()
         self.wipeout_date = self.find_wipeout(returns)
@@ -72,6 +94,12 @@ class RollingMetrics(BacktestMetrics):
         total return at or below -100% that base is zero or negative, which in
         Python yields 0, a complex number, or NaN depending on the dtype, so the
         figure silently stops being a return. Losing everything is -100%.
+
+        >>> metrics = RollingMetrics()
+        >>> dates = pd.bdate_range("2020-01-01", periods=2)
+        >>> metrics.set_returns(pd.Series([0.1, -1.5], index=dates))
+        >>> metrics.annual_return
+        -1.0
         """
         total_return = (1 + self.returns).prod() - 1
         if total_return <= -1:
@@ -82,12 +110,30 @@ class RollingMetrics(BacktestMetrics):
 
     @staticmethod
     def find_wipeout(returns):
-        """The first day cumulative wealth goes non-positive, or None."""
+        """The first day cumulative wealth goes non-positive, or None.
+
+        >>> dates = pd.bdate_range("2020-01-01", periods=3)
+        >>> returns = pd.Series([0.1, -1.2, 0.5], index=dates)
+        >>> RollingMetrics.find_wipeout(returns).date()
+        datetime.date(2020, 1, 2)
+        >>> RollingMetrics.find_wipeout(returns.iloc[:1]) is None
+        True
+        """
         wealth = (1 + returns.fillna(0)).cumprod()
         wiped = wealth <= 0
         return wealth.index[wiped.argmax()] if wiped.any() else None
 
     def print_metrics(self):
+        """BacktestMetrics output plus the Sharpe ratio.
+
+        >>> metrics = RollingMetrics()
+        >>> metrics.set_returns(example_returns()[1])
+        >>> metrics.print_metrics()
+        Annual return: 162.5%
+        Annual st-dev: 30.1%
+        Maximum drawdown: 3.0%
+        Sharpe ratio: 3.21
+        """
         super().print_metrics()
         print(f"Sharpe ratio: {self.sharpe:.2f}")
         if self.wipeout_date is not None:
@@ -100,6 +146,14 @@ def sp500_universe(history):
 
     The end date is the stock's last day in the index, so it is inclusive,
     as in sp500_replication.py.
+
+    >>> history = pd.DataFrame({
+    ...     PERMNO: [1, 2],
+    ...     MEMBERSHIP_START_DATE: pd.to_datetime(["2000-01-01",
+    ...                                            "2021-01-01"]),
+    ...     MEMBERSHIP_END_DATE: pd.Timestamp("2030-01-01")})
+    >>> sorted(sp500_universe(history)(pd.Timestamp("2020-06-30")))
+    [1]
     """
     def members(date):
         in_index = (history[MEMBERSHIP_START_DATE] <= date) & (
@@ -111,35 +165,86 @@ def sp500_universe(history):
 class RollingBacktester:
 
     def __init__(self):
+        """No universe filter and no costs until set.
+
+        >>> backtester = RollingBacktester()
+        >>> backtester.universe, backtester.cost_bps
+        (None, 0.0)
+        """
         self.universe = None  # None means every column is eligible
         self.cost_bps = 0.0
 
     def set_returns(self, returns):
+        """Daily returns, one column per permno, in date order.
+
+        >>> backtester = RollingBacktester()
+        >>> backtester.set_returns(example_returns().iloc[::-1])
+        >>> bool(backtester.returns.index.is_monotonic_increasing)
+        True
+        """
         self.returns = returns.sort_index()
 
     def set_strategy(self, strategy):
+        """Any object with compute_weights(window).
+
+        >>> backtester = RollingBacktester()
+        >>> backtester.set_strategy(Strategy())
+        >>> type(backtester.strategy).__name__
+        'Strategy'
+        """
         self.strategy = strategy
 
     def set_windows(self, lookback, rebalance_frequency):
+        """Trailing days per window and a pandas period code.
+
+        >>> backtester = RollingBacktester()
+        >>> backtester.set_windows(252, "Q")
+        >>> backtester.lookback, backtester.rebalance_frequency
+        (252, 'Q')
+        """
         self.lookback = lookback
         self.rebalance_frequency = rebalance_frequency
 
     def set_universe(self, universe):
-        """universe: a function date -> set of permnos eligible on that date."""
+        """universe: a function date -> set of permnos eligible on that date.
+
+        >>> backtester = RollingBacktester()
+        >>> backtester.set_universe(lambda date: {1})
+        >>> backtester.universe(pd.Timestamp("2020-01-01"))
+        {1}
+        """
         self.universe = universe
 
     def set_transaction_costs(self, cost_bps):
-        """Proportional cost in basis points of the value traded, buys and sells alike."""
+        """Proportional cost in basis points of the value traded, buys and sells alike.
+
+        >>> backtester = RollingBacktester()
+        >>> backtester.set_transaction_costs(10)
+        >>> backtester.cost_bps
+        10
+        """
         self.cost_bps = cost_bps
 
     def compute_rebalance_dates(self):
-        """The last trading day of each rebalance period."""
+        """The last trading day of each rebalance period.
+
+        >>> backtester = example_backtester()
+        >>> sorted(date.day for date in backtester.rebalance_dates)
+        [3, 10, 14]
+        """
         dates = pd.Series(self.returns.index, index=self.returns.index)
         periods = self.returns.index.to_period(self.rebalance_frequency)
         self.rebalance_dates = set(dates.groupby(periods).max())
 
     def compute_window(self, day, date):
-        """Trailing returns up to today's close, restricted to today's universe."""
+        """Trailing returns up to today's close, restricted to today's universe.
+
+        >>> backtester = example_backtester()
+        >>> backtester.set_universe(lambda date: {2})
+        >>> window = backtester.compute_window(4, backtester.returns.index[4])
+        >>> window.shape, window.columns.tolist()
+        ((3, 1), [2])
+        """
         window = self.returns.iloc[day - self.lookback + 1:day + 1]
         if self.universe is not None:
             members = self.universe(date)
@@ -147,7 +252,13 @@ class RollingBacktester:
         return window
 
     def compute_positions(self):
-        """Weights held on each day, decided strictly before that day opens."""
+        """Weights held on each day, decided strictly before that day opens.
+
+        >>> backtester = example_backtester()
+        >>> positions = backtester.positions
+        >>> positions.iloc[2].tolist(), positions.iloc[3].tolist()
+        ([0.0, 0.0], [0.5, 0.5])
+        """
         self.positions = pd.DataFrame(
             0.0, index=self.returns.index, columns=self.returns.columns)
         self.rebalances_done = []
@@ -173,11 +284,22 @@ class RollingBacktester:
         Selling all of A to buy B counts as 200% (100% sold plus 100% bought),
         which is what a cost per unit of value traded needs. The first trade
         buys from cash, so it counts the whole initial position.
+
+        >>> backtester = example_backtester()
+        >>> backtester.trades.tolist()[2:5]
+        [0.0, 1.0, 0.0]
         """
         changes = self.positions.diff().fillna(self.positions)
         self.trades = changes.abs().sum(axis=1)
 
     def compute_strategy_returns(self):
+        """Net daily returns from the day after the first rebalance.
+
+        >>> backtester = example_backtester(cost_bps=10)
+        >>> returns = backtester.strategy_metrics.returns
+        >>> len(returns), float(backtester.costs.iloc[0])
+        (7, 0.001)
+        """
         # Measure performance only once money is invested. The days before
         # the first rebalance have zero positions and zero returns, which
         # would drag the annual return and st-dev towards zero.
@@ -208,6 +330,9 @@ class RollingBacktester:
         re-optimizing only. Real holdings also drift with returns, so a
         buy-and-hold comparison would show some turnover where this shows none,
         and the transaction costs above understate costs by the same amount.
+
+        >>> float(example_backtester().turnover)
+        0.0
         """
         rebalance_days = self.positions.index.get_indexer(self.rebalances_done)
         # Weights chosen at a rebalance close are first held, and traded, a day later.
@@ -215,6 +340,11 @@ class RollingBacktester:
         self.turnover = self.trades.iloc[trade_days].mean() if trade_days else 0.0
 
     def run(self):
+        """Rebalance dates, positions, trades, returns and turnover, in order.
+
+        >>> len(example_backtester().rebalances_done)
+        3
+        """
         self.compute_rebalance_dates()
         self.compute_positions()
         self.compute_trades()
@@ -222,11 +352,20 @@ class RollingBacktester:
         self.compute_turnover()
 
     def annual_cost(self):
-        """Average yearly return lost to transaction costs."""
+        """Average yearly return lost to transaction costs.
+
+        >>> round(float(example_backtester(cost_bps=10).annual_cost()), 4)
+        0.036
+        """
         return self.costs.mean() * DAYS_IN_YEAR
 
     def summary(self):
-        """One row of the comparison table, net of transaction costs."""
+        """One row of the comparison table, net of transaction costs.
+
+        >>> row = example_backtester().summary()
+        >>> row["Rebalances"], row["Max gross"], row["Wiped out"]
+        (3, 1.0, '')
+        """
         metrics = self.strategy_metrics
         return {
             "Annual return": metrics.annual_return,
@@ -242,6 +381,17 @@ class RollingBacktester:
         }
 
     def print_results(self):
+        """Metrics, turnover and costs for one run.
+
+        >>> example_backtester().print_results()
+        Annual return: 144.1%
+        Annual st-dev: 11.9%
+        Maximum drawdown: 1.0%
+        Sharpe ratio: 7.24
+        Turnover per rebalance: 0.0%
+        Rebalances: 3
+        Largest weight on a missing return: 0.0%
+        """
         self.strategy_metrics.print_metrics()
         print(f"Turnover per rebalance: {self.turnover:.1%}")
         print(f"Rebalances: {len(self.rebalances_done)}")
@@ -249,6 +399,35 @@ class RollingBacktester:
         if self.cost_bps:
             print(f"Transaction costs at {self.cost_bps:g} bp: {self.annual_cost():.2%} a year "
                   f"(Sharpe before costs {self.gross_metrics.sharpe:.2f})")
+
+
+def example_returns():
+    """Two permnos over ten business days, shared by the doctests below.
+
+    >>> example_returns().shape
+    (10, 2)
+    """
+    dates = pd.bdate_range("2020-01-01", periods=10)
+    return pd.DataFrame({
+        1: [0.01, -0.02, 0.03, 0.00, 0.01, -0.01, 0.02, 0.01, -0.03, 0.02],
+        2: [0.00, 0.01, -0.01, 0.02, 0.00, 0.01, -0.02, 0.01, 0.01, 0.00],
+    }, index=dates)
+
+
+def example_backtester(cost_bps=0.0):
+    """A finished weekly 1/N run on example_returns(), for doctests.
+
+    >>> example_backtester().rebalances_done[0].date()
+    datetime.date(2020, 1, 3)
+    """
+    from equal_weight import EqualWeightStrategy  # it imports this module
+    backtester = RollingBacktester()
+    backtester.set_returns(example_returns())
+    backtester.set_windows(lookback=3, rebalance_frequency="W")
+    backtester.set_strategy(EqualWeightStrategy())
+    backtester.set_transaction_costs(cost_bps)
+    backtester.run()
+    return backtester
 
 
 class StrategyComparison:
@@ -261,9 +440,22 @@ class StrategyComparison:
     """
 
     def __init__(self, strategies):
+        """strategies: dict of name -> Strategy.
+
+        >>> sorted(StrategyComparison({"a": Strategy()}).strategies)
+        ['a']
+        """
         self.strategies = strategies
 
     def run(self, returns, lookback, rebalance_frequency, universe=None, cost_bps=0.0):
+        """Runs every strategy with identical settings.
+
+        >>> from equal_weight import EqualWeightStrategy
+        >>> comparison = StrategyComparison({"1/N": EqualWeightStrategy()})
+        >>> comparison.run(example_returns(), 3, "W")
+        >>> comparison.results.loc["1/N", "Rebalances"]
+        3
+        """
         self.backtesters = {}
         for name, strategy in self.strategies.items():
             backtester = RollingBacktester()
@@ -283,6 +475,15 @@ class StrategyComparison:
             {name: bt.summary() for name, bt in self.backtesters.items()}).T
 
     def print_results(self):
+        """The comparison table, formatted.
+
+        >>> from equal_weight import EqualWeightStrategy
+        >>> comparison = StrategyComparison({"1/N": EqualWeightStrategy()})
+        >>> comparison.run(example_returns(), 3, "W")
+        >>> comparison.print_results()  # doctest: +ELLIPSIS
+            Annual return Annual st-dev Sharpe ...
+        1/N        144.1%         11.9%   7.24 ...
+        """
         formats = {
             "Annual return": "{:.1%}",
             "Annual st-dev": "{:.1%}",

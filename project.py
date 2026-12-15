@@ -71,7 +71,11 @@ SP500_INDEX_SQL = f"""
 
 
 def make_strategies():
-    """Fresh strategy objects, so the logs of one run do not mix with the next."""
+    """Fresh strategy objects, so the logs of one run do not mix with the next.
+
+    >>> len(make_strategies()), BENCHMARK in make_strategies()
+    (6, True)
+    """
     return {
         BENCHMARK: EqualWeightStrategy(),
         "Tangency": TangencyStrategy(),
@@ -102,7 +106,18 @@ def largest_by_market_cap(market_caps, members, date, size):
 
 
 def make_universe(history, market_caps, size):
-    """Universe function for RollingBacktester: top `size` S&P members by cap on each date."""
+    """Universe function for RollingBacktester: top `size` S&P members by cap on each date.
+
+    >>> dates = pd.bdate_range("2020-01-01", periods=2)
+    >>> caps = pd.DataFrame({1: [5.0, 5], 2: [9.0, 9], 3: [7.0, 7]},
+    ...                     index=dates)
+    >>> history = pd.DataFrame({
+    ...     wrds.PERMNO: [1, 2, 3],
+    ...     wrds.MEMBERSHIP_START_DATE: pd.Timestamp("2000-01-01"),
+    ...     wrds.MEMBERSHIP_END_DATE: pd.Timestamp("2030-01-01")})
+    >>> sorted(make_universe(history, caps, 2)(dates[1]))
+    [2, 3]
+    """
     def universe(date):
         in_index = (history[wrds.MEMBERSHIP_START_DATE] <= date) & (
             history[wrds.MEMBERSHIP_END_DATE] >= date)
@@ -112,12 +127,22 @@ def make_universe(history, market_caps, size):
 
 
 def real_data_available():
+    """True if a WRDS login or a filled cache is present.
+
+    >>> isinstance(real_data_available(), bool)
+    True
+    """
     has_cache = wrds.CACHE_DIR.is_dir() and any(wrds.CACHE_DIR.glob("*.parquet"))
     return wrds.ENV_PATH.exists() or has_cache
 
 
 def load_crsp_data():
-    """Daily returns and market caps (wide, one column per permno) plus S&P history."""
+    """Daily returns and market caps (wide, one column per permno) plus S&P history.
+
+    >>> returns, market_caps, history = load_crsp_data()  # doctest: +SKIP
+    >>> returns.columns.equals(market_caps.columns)  # doctest: +SKIP
+    True
+    """
     history = wrds.load_sp500_history()
     overlaps = (history[wrds.MEMBERSHIP_START_DATE] <= DATA_END) & (
         history[wrds.MEMBERSHIP_END_DATE] >= DATA_START)
@@ -136,7 +161,11 @@ def load_crsp_data():
 
 
 def load_sp500_index_returns():
-    """S&P 500 daily price returns from CRSP (no dividends); None if the query fails."""
+    """S&P 500 daily price returns from CRSP (no dividends); None if the query fails.
+
+    >>> load_sp500_index_returns().name  # doctest: +SKIP
+    'sprtrn'
+    """
     try:
         index = wrds.cached_query(
             f"project_sp500_index_{DATA_START}_{DATA_END}",
@@ -157,6 +186,10 @@ def make_synthetic_data(seed=0):
     80 permnos, of which 70 are in the index at any time; 10 swap in and out
     halfway, so the point-in-time universe changes. Caps follow each stock's
     cumulative return, so the top-N ranking moves over time.
+
+    >>> returns, caps, history, index_returns = make_synthetic_data()
+    >>> returns.shape[1], len(history), len(index_returns) == len(returns)
+    (80, 80, True)
     """
     rng = np.random.default_rng(seed)
     dates = pd.bdate_range(DATA_START, DATA_END)
@@ -187,6 +220,12 @@ def trim_to_common_start(returns, lookback):
 
     With exactly `lookback` days up to that date, every lookback starts investing
     on the same day, so all runs are compared over the same out-of-sample period.
+
+    >>> dates = pd.bdate_range("2013-12-20", "2014-01-10")
+    >>> returns = pd.DataFrame({1: 0.0}, index=dates)
+    >>> trimmed = trim_to_common_start(returns, 3)
+    >>> trimmed.index[0].date(), trimmed.index[2].date()
+    (datetime.date(2013, 12, 27), datetime.date(2013, 12, 31))
     """
     first_rebalance = returns.index[returns.index < OUT_OF_SAMPLE_START][-1]
     position = returns.index.get_loc(first_rebalance)
@@ -196,6 +235,13 @@ def trim_to_common_start(returns, lookback):
 
 
 def run_comparison(returns, history, market_caps, universe_size, lookback, cost_bps):
+    """All strategies on one specification, from the common start date.
+
+    >>> returns, caps, history, _ = make_synthetic_data()
+    >>> run = run_comparison(returns, history, caps, 5, 252, 10)
+    >>> run.results.shape[0], run.returns.index[0].date()
+    (6, datetime.date(2014, 1, 1))
+    """
     comparison = StrategyComparison(make_strategies())
     comparison.run(
         trim_to_common_start(returns, lookback), lookback, REBALANCE_FREQUENCY,
@@ -204,6 +250,13 @@ def run_comparison(returns, history, market_caps, universe_size, lookback, cost_
 
 
 def index_summary(index_returns, start, end):
+    """Annual return, st-dev, Sharpe and drawdown of the index.
+
+    >>> dates = pd.bdate_range("2020-01-01", periods=3)
+    >>> index = pd.Series([0.01, -0.005, 0.02], index=dates)
+    >>> sorted(index_summary(index, "2020-01-01", "2020-01-03"))
+    ['Annual return', 'Annual st-dev', 'Max drawdown', 'Sharpe']
+    """
     metrics = RollingMetrics()
     metrics.set_returns(index_returns.loc[start:end].dropna())
     return {"Annual return": metrics.annual_return, "Annual st-dev": metrics.annual_st_dev,
@@ -211,10 +264,22 @@ def index_summary(index_returns, start, end):
 
 
 def print_section(title):
+    """A title between two rules of '='.
+
+    >>> print_section("Main")  # doctest: +ELLIPSIS
+    <BLANKLINE>
+    =====...
+    Main
+    =====...
+    """
     print(f"\n{'=' * 100}\n{title}\n{'=' * 100}")
 
 
 def main():
+    """Main run, bootstrap and sensitivities; tables go to results/.
+
+    >>> main()  # doctest: +SKIP
+    """
     if real_data_available():
         returns, market_caps, history = load_crsp_data()
         index_returns = load_sp500_index_returns()

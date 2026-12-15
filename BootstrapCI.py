@@ -53,6 +53,10 @@ def annualized_sharpe(returns, risk_free_rate=RISK_FREE_RATE):
 
     Same formula as RollingMetrics.sharpe, but works on numpy arrays too.
     Columns of a 2-D array are treated as separate portfolios.
+
+    >>> returns = np.array([0.01, 0.03])
+    >>> round(float(annualized_sharpe(returns, risk_free_rate=0.0)), 2)
+    22.45
     """
     returns = np.asarray(returns, dtype=float)
     excess = returns.mean(axis=0) * utils.DAYS_IN_YEAR - risk_free_rate
@@ -85,6 +89,12 @@ def bootstrap_sharpe_difference(returns_a, returns_b, num_samples=5000,
     block_size = 1 is the i.i.d. bootstrap from assignment 8. A larger block_size
     (e.g. 21, one month) resamples runs of consecutive days, which keeps volatility
     clustering and gives a more honest interval for daily data.
+
+    >>> rng = np.random.default_rng(0)
+    >>> a = pd.Series(rng.normal(0.001, 0.01, 500))
+    >>> result = bootstrap_sharpe_difference(a, a, num_samples=50)
+    >>> result["observed"], result["p_value"]
+    (0.0, 1.0)
     """
     paired = pd.concat([returns_a, returns_b], axis=1, join="inner").dropna()
     values = paired.to_numpy()
@@ -115,7 +125,14 @@ def bootstrap_sharpe_difference(returns_a, returns_b, num_samples=5000,
 
 
 def compare_strategies(returns_by_strategy, benchmark, num_samples=5000, block_size=21):
-    """One row per strategy: its Sharpe, its own CI, and its difference vs benchmark."""
+    """One row per strategy: its Sharpe, its own CI, and its difference vs benchmark.
+
+    >>> rng = np.random.default_rng(0)
+    >>> a = pd.Series(rng.normal(0.001, 0.01, 300))
+    >>> table = compare_strategies({"a": a, "b": a * 2}, "b", num_samples=20)
+    >>> table.index.tolist(), bool(table.loc["b"].isna()["p_value"])
+    (['a', 'b'], True)
+    """
     rows = []
     for name, returns in returns_by_strategy.items():
         returns = returns.dropna()

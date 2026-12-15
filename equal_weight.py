@@ -17,9 +17,20 @@ class EqualWeightStrategy(Strategy):
     """w_i = 1/N over every permno with enough history in the window."""
 
     def __init__(self, min_coverage=0.9):
+        """Share of days a permno needs to be held.
+
+        >>> EqualWeightStrategy(0.8).min_coverage
+        0.8
+        """
         self.min_coverage = min_coverage
 
     def compute_weights(self, window):
+        """1/N over the permnos that survive Strategy.clean.
+
+        >>> from rolling_backtester import example_returns
+        >>> EqualWeightStrategy().compute_weights(example_returns()).tolist()
+        [0.5, 0.5]
+        """
         permnos = self.clean(window).columns
         if permnos.empty:
             raise ValueError(f"No permno has {self.min_coverage:.0%} coverage in the window.")

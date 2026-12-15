@@ -37,6 +37,11 @@ class RiskParityStrategy(Strategy):
 
     def __init__(self, tolerance=1e-8, max_sweeps=10_000,
                  min_coverage=0.9, min_obs_per_asset=2):
+        """Solver settings and data requirements.
+
+        >>> RiskParityStrategy(max_sweeps=50).max_sweeps
+        50
+        """
         self.tolerance = tolerance
         self.max_sweeps = max_sweeps
         self.min_coverage = min_coverage
@@ -44,6 +49,14 @@ class RiskParityStrategy(Strategy):
         self.log = []  # one entry per rebalance, for the report
 
     def compute_weights(self, window):
+        """Equal risk contribution weights for one rebalance.
+
+        >>> from rolling_backtester import example_returns
+        >>> strategy = RiskParityStrategy()
+        >>> weights = strategy.compute_weights(example_returns())
+        >>> round(float(weights.sum()), 6), strategy.log[-1]["note"]
+        (1.0, 'ok')
+        """
         returns = self.clean(window)
         n_obs, n_assets = returns.shape
         if n_obs < self.min_obs_per_asset * n_assets:
@@ -81,6 +94,12 @@ class RiskParityStrategy(Strategy):
 
         Same rule as TangencyStrategy.clean, plus dropping zero-variance columns
         (e.g. a trading halt), which would make 1/sigma infinite.
+
+        >>> from rolling_backtester import example_returns
+        >>> window = example_returns()
+        >>> window[2] = 0.0
+        >>> RiskParityStrategy().clean(window).columns.tolist()
+        [1]
         """
         coverage = window.notna().mean()
         returns = window.loc[:, coverage >= self.min_coverage].dropna()
@@ -88,22 +107,51 @@ class RiskParityStrategy(Strategy):
 
     @staticmethod
     def inverse_volatility_weights(covariance):
+        """Weights proportional to 1 / volatility.
+
+        >>> RiskParityStrategy.inverse_volatility_weights(
+        ...     np.array([[0.04, 0.0], [0.0, 0.01]])).round(3).tolist()
+        [0.333, 0.667]
+        """
         inverse_vol = 1 / np.sqrt(np.diag(covariance))
         return inverse_vol / inverse_vol.sum()
 
     @staticmethod
     def risk_contributions(weights, covariance):
-        """Each stock's share of portfolio variance; sums to one."""
+        """Each stock's share of portfolio variance; sums to one.
+
+        >>> covariance = np.array([[0.04, 0.0], [0.0, 0.01]])
+        >>> RiskParityStrategy.risk_contributions(
+        ...     np.array([0.5, 0.5]), covariance).round(2).tolist()
+        [0.8, 0.2]
+        """
         marginal = covariance @ weights
         return weights * marginal / (weights @ marginal)
 
     @classmethod
     def max_risk_contribution_error(cls, weights, covariance):
-        """Largest |N * share - 1|: zero when every share is exactly 1/N."""
+        """Largest |N * share - 1|: zero when every share is exactly 1/N.
+
+        >>> covariance = np.array([[0.04, 0.0], [0.0, 0.01]])
+        >>> round(float(RiskParityStrategy.max_risk_contribution_error(
+        ...     np.array([1 / 3, 2 / 3]), covariance)), 6)
+        0.0
+        """
         n = len(weights)
         return np.abs(n * cls.risk_contributions(weights, covariance) - 1).max()
 
     def equal_risk_contribution_weights(self, covariance, initial_weights):
+        """Cyclical coordinate descent; returns weights, sweeps, converged.
+
+        >>> covariance = np.array([[0.04, 0.01], [0.01, 0.01]])
+        >>> strategy = RiskParityStrategy()
+        >>> solve = strategy.equal_risk_contribution_weights
+        >>> start = np.array([0.5, 0.5])
+        >>> weights, sweeps, converged = solve(covariance, start)
+        >>> error = strategy.max_risk_contribution_error(weights, covariance)
+        >>> converged, round(float(error), 6)
+        (True, 0.0)
+        """
         n = len(initial_weights)
         budget = 1 / n
         diagonal = np.diag(covariance)

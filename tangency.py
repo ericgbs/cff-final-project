@@ -22,6 +22,11 @@ class TangencyStrategy(Strategy):
 
     def __init__(self, risk_free_rate=RISK_FREE_RATE, long_only=False,
                  min_coverage=0.9, min_obs_per_asset=2):
+        """Settings for one tangency strategy.
+
+        >>> TangencyStrategy(risk_free_rate=0.02).risk_free_rate
+        0.02
+        """
         self.risk_free_rate = risk_free_rate
         self.long_only = long_only
         self.min_coverage = min_coverage
@@ -29,6 +34,14 @@ class TangencyStrategy(Strategy):
         self.log = []  # one entry per rebalance, for the report
 
     def compute_weights(self, window):
+        """Weights for one rebalance, logged for the report.
+
+        >>> from rolling_backtester import example_returns
+        >>> strategy = TangencyStrategy(risk_free_rate=0.0)
+        >>> weights = strategy.compute_weights(example_returns())
+        >>> round(float(weights.sum()), 6), len(strategy.log)
+        (1.0, 1)
+        """
         returns = self.clean(window)
         n_obs, n_assets = returns.shape
         if n_obs < self.min_obs_per_asset * n_assets:
@@ -58,12 +71,30 @@ class TangencyStrategy(Strategy):
         return pd.Series(weights, index=returns.columns)
 
     def clean(self, window):
-        """Drop permnos with patchy history in the window, then incomplete days."""
+        """Drop permnos with patchy history in the window, then incomplete days.
+
+        >>> from rolling_backtester import example_returns
+        >>> window = example_returns()
+        >>> window.iloc[:5, 1] = float("nan")
+        >>> TangencyStrategy().clean(window).columns.tolist()
+        [1]
+        """
         coverage = window.notna().mean()
         return window.loc[:, coverage >= self.min_coverage].dropna()
 
     @staticmethod
     def unconstrained_weights(excess_returns, covariance):
+        """Closed-form tangency weights.
+
+        >>> covariance = np.array([[0.04, 0.0], [0.0, 0.01]])
+        >>> weights, note = TangencyStrategy.unconstrained_weights(
+        ...     np.array([0.1, 0.05]), covariance)
+        >>> weights.round(3).tolist(), note
+        ([0.333, 0.667], 'ok')
+        >>> losers = np.array([-0.1, -0.05])
+        >>> TangencyStrategy.unconstrained_weights(losers, covariance)[1]
+        'fallback_min_variance'
+        """
         # Same as inv(covariance) @ excess_returns in the lecture solution,
         # but np.linalg.solve is more accurate when the matrix is ill-conditioned.
         raw = np.linalg.solve(covariance, excess_returns)
@@ -80,6 +111,13 @@ class TangencyStrategy(Strategy):
 
     @staticmethod
     def long_only_weights(excess_returns, covariance):
+        """Maximum Sharpe ratio with 0 <= w_i <= 1, by SLSQP.
+
+        >>> weights, note = TangencyStrategy.long_only_weights(
+        ...     np.array([0.1, 0.05]), np.array([[0.04, 0.0], [0.0, 0.01]]))
+        >>> weights.round(2).tolist(), note
+        ([0.33, 0.67], 'ok')
+        """
         n = len(excess_returns)
 
         def negative_sharpe(w):

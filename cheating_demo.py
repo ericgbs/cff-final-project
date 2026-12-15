@@ -23,7 +23,14 @@ LOOKBACK = 252
 
 
 def quarter_winners(returns):
-    """True for the N_WINNERS best compounded returns in each calendar quarter."""
+    """True for the N_WINNERS best compounded returns in each calendar quarter.
+
+    >>> dates = pd.bdate_range("2020-01-01", periods=3)
+    >>> values = np.arange(18.0).reshape(3, 6) / 100
+    >>> returns = pd.DataFrame(values, index=dates)
+    >>> quarter_winners(returns).iloc[0].tolist()
+    [False, True, True, True, True, True]
+    """
     quarters = returns.index.to_period(REBALANCE_FREQUENCY)
     quarter_returns = (1 + returns.fillna(0)).groupby(quarters).prod() - 1
     return quarter_returns.rank(axis=1, ascending=False) <= N_WINNERS
@@ -33,14 +40,28 @@ class PeekingStrategy(Strategy):
     """Holds this quarter's winners, which is only knowable at the quarter's end."""
 
     def generate_positions(self, prices):
-        """backtester15 interface: positions for every day, from the full history."""
+        """backtester15 interface: positions for every day, from the full history.
+
+        >>> dates = pd.bdate_range("2020-01-01", periods=3)
+        >>> values = np.arange(1.0, 19.0).reshape(3, 6)
+        >>> prices = pd.DataFrame(values, index=dates)
+        >>> PeekingStrategy().generate_positions(prices).iloc[0].tolist()
+        [1.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+        """
         returns = prices.pct_change(fill_method=None)
         winners = quarter_winners(returns)
         quarters = prices.index.to_period(REBALANCE_FREQUENCY)
         return winners.loc[quarters].set_axis(prices.index).astype(float)
 
     def compute_weights(self, window):
-        """RollingBacktester interface: the coming quarter is not in the window."""
+        """RollingBacktester interface: the coming quarter is not in the window.
+
+        >>> dates = pd.bdate_range("2020-01-01", periods=1)
+        >>> window = pd.DataFrame({1: [0.01]}, index=dates)
+        >>> PeekingStrategy().compute_weights(window)
+        Traceback (most recent call last):
+        LookupError: Window ends on 2020-01-01: next quarter's returns are not in it.
+        """
         today = window.index[-1]
         future = window.loc[window.index > today]
         if future.empty:
@@ -53,12 +74,29 @@ class MomentumStrategy(Strategy):
     """Holds last quarter's winners: the same idea using only past data."""
 
     def compute_weights(self, window):
+        """1/N over the best performers of the latest quarter.
+
+        >>> dates = pd.bdate_range("2020-01-01", periods=3)
+        >>> values = np.arange(18.0).reshape(3, 6) / 100
+        >>> window = pd.DataFrame(values, index=dates)
+        >>> MomentumStrategy().compute_weights(window).index.tolist()
+        [1, 2, 3, 4, 5]
+        """
         winners = quarter_winners(window).iloc[-1]
         winners = winners[winners].index
         return pd.Series(1 / len(winners), index=winners)
 
 
 def run_old_engine(returns, strategy):
+    """Metrics of the strategy under backtester15, which sees all prices.
+
+    >>> rng = np.random.default_rng(0)
+    >>> dates = pd.bdate_range("2019-01-01", "2020-12-31")
+    >>> noise = rng.normal(0, 0.01, (len(dates), 20))
+    >>> returns = pd.DataFrame(noise, index=dates)
+    >>> bool(run_old_engine(returns, PeekingStrategy()).sharpe > 2)
+    True
+    """
     backtester = Backtester()
     backtester.set_returns(returns, returns.index[0], returns.index[-1])
     # The old engine hands prices to the strategy; rebuild them from returns.
@@ -71,6 +109,18 @@ def run_old_engine(returns, strategy):
 
 
 def run_rolling_engine(returns, strategy):
+    """Metrics of the strategy under RollingBacktester.
+
+    >>> rng = np.random.default_rng(0)
+    >>> dates = pd.bdate_range("2019-01-01", "2020-12-31")
+    >>> noise = rng.normal(0, 0.01, (len(dates), 8))
+    >>> returns = pd.DataFrame(noise, index=dates)
+    >>> len(run_rolling_engine(returns, EqualWeightStrategy()).returns) > 0
+    True
+    >>> run_rolling_engine(returns, PeekingStrategy())  # doctest: +ELLIPSIS
+    Traceback (most recent call last):
+    LookupError: Window ends on ...
+    """
     backtester = RollingBacktester()
     backtester.set_returns(returns)
     backtester.set_windows(LOOKBACK, REBALANCE_FREQUENCY)
@@ -80,6 +130,14 @@ def run_rolling_engine(returns, strategy):
 
 
 def print_row(label, metrics):
+    """One line of the demo's output table.
+
+    >>> metrics = RollingMetrics()
+    >>> dates = pd.bdate_range("2020-01-01", periods=3)
+    >>> metrics.set_returns(pd.Series([0.01, -0.005, 0.02], index=dates))
+    >>> print_row("Example", metrics)  # doctest: +ELLIPSIS
+    Example    ...Sharpe ...
+    """
     print(f"{label:<42} annual return {metrics.annual_return:7.1%}   "
           f"Sharpe {metrics.sharpe:6.2f}")
 

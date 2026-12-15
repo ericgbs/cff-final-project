@@ -21,12 +21,25 @@ class MinimumVarianceStrategy(Strategy):
     """
 
     def __init__(self, long_only=False, min_coverage=0.9, min_obs_per_asset=2):
+        """Settings for one minimum variance strategy.
+
+        >>> MinimumVarianceStrategy(long_only=True).long_only
+        True
+        """
         self.long_only = long_only
         self.min_coverage = min_coverage
         self.min_obs_per_asset = min_obs_per_asset
         self.log = []  # one entry per rebalance, for the report
 
     def compute_weights(self, window):
+        """Weights for one rebalance, logged for the report.
+
+        >>> from rolling_backtester import example_returns
+        >>> strategy = MinimumVarianceStrategy()
+        >>> weights = strategy.compute_weights(example_returns())
+        >>> round(float(weights.sum()), 6), strategy.log[-1]["note"]
+        (1.0, 'ok')
+        """
         returns = self.clean(window)
         n_obs, n_assets = returns.shape
         if n_obs < self.min_obs_per_asset * n_assets:
@@ -55,6 +68,13 @@ class MinimumVarianceStrategy(Strategy):
 
     @staticmethod
     def unconstrained_weights(covariance):
+        """Closed-form minimum variance weights.
+
+        >>> weights, note = MinimumVarianceStrategy.unconstrained_weights(
+        ...     np.array([[0.04, 0.0], [0.0, 0.01]]))
+        >>> weights.round(2).tolist(), note
+        ([0.2, 0.8], 'ok')
+        """
         # Closed form: w = inv(Sigma) 1 / (1' inv(Sigma) 1). np.linalg.solve is more
         # accurate than np.linalg.inv when the matrix is not well conditioned.
         n = covariance.shape[0]
@@ -71,6 +91,13 @@ class MinimumVarianceStrategy(Strategy):
 
     @staticmethod
     def long_only_weights(covariance):
+        """Minimum variance with 0 <= w_i <= 1, by SLSQP.
+
+        >>> weights, note = MinimumVarianceStrategy.long_only_weights(
+        ...     np.array([[0.04, 0.0], [0.0, 0.01]]))
+        >>> weights.round(2).tolist(), note
+        ([0.2, 0.8], 'ok')
+        """
         n = covariance.shape[0]
 
         def portfolio_variance(w):
