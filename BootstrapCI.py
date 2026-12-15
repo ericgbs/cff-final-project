@@ -13,7 +13,8 @@ CONFIDENCE_LEVEL = 0.95
 
 
 def per_period_sharpe(returns):
-    """Mean over standard deviation, not annualized, rf = 0 (as in assignment 8).
+    """Mean over standard deviation, not annualized, rf = 0 (as in assignment
+    8).
 
     >>> print(f"{per_period_sharpe(np.array([0.01, 0.03])):.3f}")
     1.414
@@ -24,9 +25,11 @@ def per_period_sharpe(returns):
     return returns.mean() / st_dev
 
 
-def bootstrap_sharpe_interval(returns, num_samples, confidence_level=CONFIDENCE_LEVEL,
-                              block_size=1):
-    """Percentile bootstrap interval for one portfolio's per-period Sharpe ratio.
+def bootstrap_sharpe_interval(
+    returns, num_samples, confidence_level=CONFIDENCE_LEVEL, block_size=1
+):
+    """Percentile bootstrap interval for one portfolio's per-period Sharpe
+    ratio.
 
     Assignment 8's method, copied here so the project does not import the
     assignment file: resample the returns with replacement, seeding sample i
@@ -45,11 +48,14 @@ def bootstrap_sharpe_interval(returns, num_samples, confidence_level=CONFIDENCE_
         sample = returns[block_bootstrap_rows(len(returns), block_size, rng)]
         sharpes.append(per_period_sharpe(sample))
     tail = (1 - confidence_level) / 2
-    return float(np.quantile(sharpes, tail)), float(np.quantile(sharpes, 1 - tail))
+    return float(np.quantile(sharpes, tail)), float(
+        np.quantile(sharpes, 1 - tail)
+    )
 
 
 def annualized_sharpe(returns, risk_free_rate=RISK_FREE_RATE):
-    """Annualized Sharpe ratio of daily returns (no compounding, as in lecture 16).
+    """Annualized Sharpe ratio of daily returns (no compounding, as in lecture
+    16).
 
     Same formula as RollingMetrics.sharpe, but works on numpy arrays too.
     Columns of a 2-D array are treated as separate portfolios.
@@ -66,7 +72,8 @@ def annualized_sharpe(returns, risk_free_rate=RISK_FREE_RATE):
 def block_bootstrap_rows(n_days, block_size, rng):
     """Row numbers for one resample: random blocks of consecutive days.
 
-    The index wraps around at the end, so every day is equally likely to be drawn.
+    The index wraps around at the end, so every day is equally likely to be
+    drawn.
 
     >>> rows = block_bootstrap_rows(10, 3, np.random.default_rng(0))
     >>> len(rows), bool(rows.max() < 10)
@@ -80,14 +87,18 @@ def block_bootstrap_rows(n_days, block_size, rng):
 
 def bootstrap_sharpe_difference(returns_a, returns_b, num_samples=5000,
                                 risk_free_rate=RISK_FREE_RATE, block_size=1):
-    """95% bootstrap interval for Sharpe(A) - Sharpe(B), resampling days in pairs.
+    """95% bootstrap interval for Sharpe(A) - Sharpe(B), resampling days in
+    pairs.
 
-    Pairing matters: both portfolios hold the same stocks, so their returns move
+    Pairing matters: both portfolios hold the same stocks, so their returns
+    move
     together. Resampling the same days for both keeps that correlation, which
     makes the interval much narrower than comparing two separate intervals.
 
-    block_size = 1 is the i.i.d. bootstrap from assignment 8. A larger block_size
-    (e.g. 21, one month) resamples runs of consecutive days, which keeps volatility
+    block_size = 1 is the i.i.d. bootstrap from assignment 8. A larger
+    block_size
+    (e.g. 21, one month) resamples runs of consecutive days, which keeps
+    volatility
     clustering and gives a more honest interval for daily data.
 
     >>> rng = np.random.default_rng(0)
@@ -117,15 +128,19 @@ def bootstrap_sharpe_difference(returns_a, returns_b, num_samples=5000,
         "observed": float(observed),
         "lower": float(np.quantile(differences, tail)),
         "upper": float(np.quantile(differences, 1 - tail)),
-        # Share of bootstrapped differences on the other side of zero, two-sided.
+        # Share of bootstrapped differences on the other side of
+        # zero, two-sided.
         "p_value": float(min(1.0, 2 * min((differences <= 0).mean(),
                                           (differences >= 0).mean()))),
         "n_days": n_days,
     }
 
 
-def compare_strategies(returns_by_strategy, benchmark, num_samples=5000, block_size=21):
-    """One row per strategy: its Sharpe, its own CI, and its difference vs benchmark.
+def compare_strategies(
+    returns_by_strategy, benchmark, num_samples=5000, block_size=21
+):
+    """One row per strategy: its Sharpe, its own CI, and its difference vs
+    benchmark.
 
     >>> rng = np.random.default_rng(0)
     >>> a = pd.Series(rng.normal(0.001, 0.01, 300))
@@ -138,18 +153,25 @@ def compare_strategies(returns_by_strategy, benchmark, num_samples=5000, block_s
         returns = returns.dropna()
         # Assignment 8 assumes rf = 0, so give it excess returns.
         excess = returns - RISK_FREE_RATE / utils.DAYS_IN_YEAR
-        low, high = bootstrap_sharpe_interval(excess, num_samples, block_size=block_size)
+        low, high = bootstrap_sharpe_interval(
+            excess, num_samples, block_size=block_size
+        )
         row = {
             "sharpe": float(annualized_sharpe(returns)),
             "sharpe_low": low * np.sqrt(utils.DAYS_IN_YEAR),
             "sharpe_high": high * np.sqrt(utils.DAYS_IN_YEAR),
-            # A strategy wiped out mid-sample has a shorter series than the rest,
+            # A strategy wiped out mid-sample has a shorter
+            # series than the rest,
             # so its interval covers a different period. Show the length.
             "n_days": len(returns),
         }
         if name != benchmark:
             diff = bootstrap_sharpe_difference(
-                returns, returns_by_strategy[benchmark], num_samples, block_size=block_size)
+                returns,
+                returns_by_strategy[benchmark],
+                num_samples,
+                block_size=block_size,
+            )
             row.update({
                 f"diff_vs_{benchmark}": diff["observed"],
                 "diff_low": diff["lower"],

@@ -33,7 +33,10 @@ class EqualWeightStrategy(Strategy):
         """
         permnos = self.clean(window).columns
         if permnos.empty:
-            raise ValueError(f"No permno has {self.min_coverage:.0%} coverage in the window.")
+            raise ValueError(
+                f"No permno has {self.min_coverage:.0%} coverage in the "
+                "window."
+            )
         return pd.Series(1 / len(permnos), index=permnos)
 
 
@@ -47,8 +50,11 @@ if __name__ == "__main__":
     rng = np.random.default_rng(0)
     dates = pd.bdate_range("2015-01-01", "2020-12-31")
     permnos = list(range(10001, 10031))
-    returns = pd.DataFrame(rng.normal(0.0004, 0.015, (len(dates), len(permnos))),
-                           index=dates, columns=permnos)
+    returns = pd.DataFrame(
+        rng.normal(0.0004, 0.015, (len(dates), len(permnos))),
+        index=dates,
+        columns=permnos,
+    )
     returns.iloc[:400, 0] = np.nan  # a late IPO, dropped from early windows
 
     comparison = StrategyComparison({
@@ -59,5 +65,7 @@ if __name__ == "__main__":
     })
     for cost_bps in (0, 10):
         print(f"\nTransaction costs: {cost_bps} bp per unit traded")
-        comparison.run(returns, lookback=252, rebalance_frequency="Q", cost_bps=cost_bps)
+        comparison.run(
+            returns, lookback=252, rebalance_frequency="Q", cost_bps=cost_bps
+        )
         comparison.print_results()

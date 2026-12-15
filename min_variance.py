@@ -9,15 +9,22 @@ from rolling_backtester import Strategy
 class MinimumVarianceStrategy(Strategy):
     """w proportional to inv(Sigma) 1, normalized to sum to one.
 
-    Derived from tangency (lecture 16, slide 17): w proportional to inv(Sigma) (mu - r_f).
-    If every asset has the same expected return m, then mu - r_f = (m - r_f) 1, so
-    w is proportional to inv(Sigma) 1 (the constant cancels when normalizing). With equal
-    returns every portfolio has the same mean, so maximizing Sharpe = minimizing
-    volatility. And since minimum variance does not depend on mu, assuming equal
+    Derived from tangency (lecture 16, slide 17): w proportional to inv(Sigma)
+    (mu - r_f).
+    If every asset has the same expected return m, then mu - r_f = (m - r_f) 1,
+    so
+    w is proportional to inv(Sigma) 1 (the constant cancels when normalizing).
+    With equal
+    returns every portfolio has the same mean, so maximizing Sharpe =
+    minimizing
+    volatility. And since minimum variance does not depend on mu, assuming
+    equal
     returns costs nothing.
 
-    The leftmost point of the mean-variance frontier: it uses only the covariance
-    matrix, so it avoids estimating expected returns, the noisiest input to Markowitz.
+    The leftmost point of the mean-variance frontier: it uses only the
+    covariance
+    matrix, so it avoids estimating expected returns, the noisiest input to
+    Markowitz.
     """
 
     def __init__(self, long_only=False, min_coverage=0.9, min_obs_per_asset=2):
@@ -44,8 +51,10 @@ class MinimumVarianceStrategy(Strategy):
         n_obs, n_assets = returns.shape
         if n_obs < self.min_obs_per_asset * n_assets:
             raise ValueError(
-                f"{n_obs} observations for {n_assets} assets: the covariance matrix is "
-                "singular or too noisy. Lengthen the lookback or shrink the universe."
+                f"{n_obs} observations for {n_assets} assets: the covariance "
+                "matrix is "
+                "singular or too noisy. Lengthen the lookback or shrink the "
+                "universe."
             )
 
         # No mean returns here
@@ -56,14 +65,18 @@ class MinimumVarianceStrategy(Strategy):
         else:
             weights, note = self.unconstrained_weights(covariance)
 
-        self.log.append({
-            "date": returns.index[-1],
-            "n_assets": n_assets,
-            "cond_covariance": float(np.linalg.cond(covariance)),
-            "expected_volatility": float(np.sqrt(weights @ covariance @ weights)),
-            "gross_exposure": float(np.abs(weights).sum()),
-            "note": note,
-        })
+        self.log.append(
+            {
+                "date": returns.index[-1],
+                "n_assets": n_assets,
+                "cond_covariance": float(np.linalg.cond(covariance)),
+                "expected_volatility": float(
+                    np.sqrt(weights @ covariance @ weights)
+                ),
+                "gross_exposure": float(np.abs(weights).sum()),
+                "note": note,
+            }
+        )
         return pd.Series(weights, index=returns.columns)
 
     @staticmethod
@@ -75,18 +88,27 @@ class MinimumVarianceStrategy(Strategy):
         >>> weights.round(2).tolist(), note
         ([0.2, 0.8], 'ok')
         """
-        # Closed form: w = inv(Sigma) 1 / (1' inv(Sigma) 1). np.linalg.solve is more
+        # Closed form: w = inv(Sigma) 1 / (1' inv(Sigma) 1).
+        # np.linalg.solve is more
         # accurate than np.linalg.inv when the matrix is not well conditioned.
         n = covariance.shape[0]
         try:
             raw = np.linalg.solve(covariance, np.ones(n))
         except np.linalg.LinAlgError:
-            return np.full(n, 1 / n), "fallback_equal_weight: singular covariance"
-        # Unlike tangency, the sum 1' inv(Sigma) 1 is always positive when Sigma is
-        # positive definite, so no sign flip is possible. Check anyway for safety.
+            return (
+                np.full(n, 1 / n),
+                "fallback_equal_weight: singular covariance",
+            )
+        # Unlike tangency, the sum 1' inv(Sigma) 1 is always positive
+        # when Sigma is
+        # positive definite, so no sign flip is possible. Check
+        # anyway for safety.
         weight_sum = raw.sum()
         if weight_sum <= 0 or np.isclose(weight_sum, 0):
-            return np.full(n, 1 / n), "fallback_equal_weight: bad normalization"
+            return (
+                np.full(n, 1 / n),
+                "fallback_equal_weight: bad normalization",
+            )
         return raw / weight_sum, "ok"
 
     @staticmethod
@@ -110,7 +132,10 @@ class MinimumVarianceStrategy(Strategy):
             constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1}],
         )
         if not result.success:
-            return np.full(n, 1 / n), f"fallback_equal_weight: {result.message}"
+            return (
+                np.full(n, 1 / n),
+                f"fallback_equal_weight: {result.message}",
+            )
         weights = np.clip(result.x, 0, None)
         return weights / weights.sum(), "ok"
 
@@ -121,8 +146,11 @@ if __name__ == "__main__":
     rng = np.random.default_rng(0)
     dates = pd.bdate_range("2015-01-01", "2020-12-31")
     permnos = list(range(10001, 10031))
-    returns = pd.DataFrame(rng.normal(0.0004, 0.015, (len(dates), len(permnos))),
-                           index=dates, columns=permnos)
+    returns = pd.DataFrame(
+        rng.normal(0.0004, 0.015, (len(dates), len(permnos))),
+        index=dates,
+        columns=permnos,
+    )
     returns.iloc[:400, 0] = np.nan  # a late IPO, dropped from early windows
 
     for long_only in (False, True):
@@ -134,6 +162,10 @@ if __name__ == "__main__":
         backtester.run()
         print(f"\nlong_only={long_only}")
         backtester.print_results()
-        print("Fallbacks:", sum(entry["note"] != "ok" for entry in strategy.log))
-        expected_vols = [entry["expected_volatility"] for entry in strategy.log]
+        print(
+            "Fallbacks:", sum(entry["note"] != "ok" for entry in strategy.log)
+        )
+        expected_vols = [
+            entry["expected_volatility"] for entry in strategy.log
+        ]
         print("Mean expected vol:", np.mean(expected_vols))

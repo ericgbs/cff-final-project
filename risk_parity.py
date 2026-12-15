@@ -33,7 +33,8 @@ from rolling_backtester import Strategy
 
 
 class RiskParityStrategy(Strategy):
-    """Equal risk contribution: w_i (Sigma w)_i equal for all i, weights sum to one."""
+    """Equal risk contribution: w_i (Sigma w)_i equal for all i, weights sum to
+    one."""
 
     def __init__(self, tolerance=1e-8, max_sweeps=10_000,
                  min_coverage=0.9, min_obs_per_asset=2):
@@ -61,11 +62,14 @@ class RiskParityStrategy(Strategy):
         n_obs, n_assets = returns.shape
         if n_obs < self.min_obs_per_asset * n_assets:
             raise ValueError(
-                f"{n_obs} observations for {n_assets} assets: the covariance matrix is "
-                "singular or too noisy. Lengthen the lookback or shrink the universe."
+                f"{n_obs} observations for {n_assets} assets: the covariance "
+                "matrix is "
+                "singular or too noisy. Lengthen the lookback or shrink the "
+                "universe."
             )
 
-        # The scale of Sigma does not change the normalized weights; annualizing
+        # The scale of Sigma does not change the normalized weights;
+        # annualizing
         # only keeps the logged numbers comparable with tangency.py.
         covariance = (returns.cov() * utils.DAYS_IN_YEAR).to_numpy()
         inverse_vol = self.inverse_volatility_weights(covariance)
@@ -75,24 +79,32 @@ class RiskParityStrategy(Strategy):
         if not converged:
             weights, note = inverse_vol, "fallback_inverse_volatility"
 
-        self.log.append({
-            "date": returns.index[-1],
-            "n_assets": n_assets,
-            "cond_covariance": float(np.linalg.cond(covariance)),
-            "sweeps": sweeps,
-            "max_risk_contribution_error": float(
-                self.max_risk_contribution_error(weights, covariance)),
-            # Share of the portfolio that would move if correlations were ignored.
-            "distance_from_inverse_vol": float(0.5 * np.abs(weights - inverse_vol).sum()),
-            "max_weight": float(weights.max()),
-            "note": note,
-        })
+        self.log.append(
+            {
+                "date": returns.index[-1],
+                "n_assets": n_assets,
+                "cond_covariance": float(np.linalg.cond(covariance)),
+                "sweeps": sweeps,
+                "max_risk_contribution_error": float(
+                    self.max_risk_contribution_error(weights, covariance)
+                ),
+                # Share of the portfolio that would move if
+                # correlations were ignored.
+                "distance_from_inverse_vol": float(
+                    0.5 * np.abs(weights - inverse_vol).sum()
+                ),
+                "max_weight": float(weights.max()),
+                "note": note,
+            }
+        )
         return pd.Series(weights, index=returns.columns)
 
     def clean(self, window):
-        """Drop permnos with patchy history in the window, then incomplete days.
+        """Drop permnos with patchy history in the window, then incomplete
+        days.
 
-        Same rule as TangencyStrategy.clean, plus dropping zero-variance columns
+        Same rule as TangencyStrategy.clean, plus dropping zero-variance
+        columns
         (e.g. a trading halt), which would make 1/sigma infinite.
 
         >>> from rolling_backtester import example_returns
@@ -138,7 +150,9 @@ class RiskParityStrategy(Strategy):
         0.0
         """
         n = len(weights)
-        return np.abs(n * cls.risk_contributions(weights, covariance) - 1).max()
+        return np.abs(
+            n * cls.risk_contributions(weights, covariance) - 1
+        ).max()
 
     def equal_risk_contribution_weights(self, covariance, initial_weights):
         """Cyclical coordinate descent; returns weights, sweeps, converged.
@@ -157,15 +171,20 @@ class RiskParityStrategy(Strategy):
         diagonal = np.diag(covariance)
 
         # At the solution sum_i y_i (Sigma y)_i = 1, so start on that scale.
-        y = initial_weights / np.sqrt(initial_weights @ covariance @ initial_weights)
+        y = initial_weights / np.sqrt(
+            initial_weights @ covariance @ initial_weights
+        )
         sigma_y = covariance @ y
 
         for sweep in range(1, self.max_sweeps + 1):
             for i in range(n):
                 # Minimize over y_i alone: Sigma_ii y_i^2 + c y_i - budget = 0,
-                # where c is the part of (Sigma y)_i that comes from the other stocks.
+                # where c is the part of (Sigma y)_i that
+                # comes from the other stocks.
                 c = sigma_y[i] - diagonal[i] * y[i]
-                new_y = (-c + np.sqrt(c * c + 4 * diagonal[i] * budget)) / (2 * diagonal[i])
+                new_y = (-c + np.sqrt(c * c + 4 * diagonal[i] * budget)) / (
+                    2 * diagonal[i]
+                )
                 sigma_y += covariance[:, i] * (new_y - y[i])
                 y[i] = new_y
             if np.abs(n * y * sigma_y - 1).max() < self.tolerance:
@@ -180,14 +199,19 @@ if __name__ == "__main__":
     dates = pd.bdate_range("2015-01-01", "2020-12-31")
     permnos = list(range(10001, 10031))
 
-    # One market factor plus noise, with different betas and noise levels, so the
-    # correlations differ across stocks and risk parity differs from inverse vol.
+    # One market factor plus noise, with different betas and noise
+    # levels, so the
+    # correlations differ across stocks and risk parity differs from
+    # inverse vol.
     market = rng.normal(0.0003, 0.010, len(dates))
     betas = rng.uniform(0.5, 1.5, len(permnos))
     noise_vols = rng.uniform(0.005, 0.025, len(permnos))
     returns = pd.DataFrame(
-        np.outer(market, betas) + rng.normal(0, noise_vols, (len(dates), len(permnos))),
-        index=dates, columns=permnos)
+        np.outer(market, betas)
+        + rng.normal(0, noise_vols, (len(dates), len(permnos))),
+        index=dates,
+        columns=permnos,
+    )
     returns.iloc[:400, 0] = np.nan  # a late IPO, dropped from early windows
 
     strategy = RiskParityStrategy()

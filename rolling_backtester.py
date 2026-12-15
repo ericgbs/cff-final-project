@@ -30,7 +30,8 @@ class Strategy:
         raise NotImplementedError
 
     def clean(self, window):
-        """Drop permnos with patchy history in the window, then incomplete days.
+        """Drop permnos with patchy history in the window, then incomplete
+        days.
 
         >>> window = example_returns()
         >>> window.iloc[:5, 0] = float("nan")
@@ -44,7 +45,8 @@ class Strategy:
 class RollingMetrics(BacktestMetrics):
     """BacktestMetrics plus a Sharpe ratio.
 
-    The Sharpe ratio annualizes the arithmetic mean (mean * 252), as tangency.py
+    The Sharpe ratio annualizes the arithmetic mean (mean * 252), as
+    tangency.py
     does when it estimates mu, so it is not computed from the compounded
     annual_return.
     """
@@ -79,8 +81,11 @@ class RollingMetrics(BacktestMetrics):
             returns = returns.loc[:self.wipeout_date]
         super().set_returns(returns)  # calls compute_annual_return below
 
-        excess_return = self.returns.mean() * DAYS_IN_YEAR - self.risk_free_rate
-        # A portfolio that never moves (all weights zero, or one constant return)
+        excess_return = (
+            self.returns.mean() * DAYS_IN_YEAR - self.risk_free_rate
+        )
+        # A portfolio that never moves (all weights zero, or one
+        # constant return)
         # has no volatility to divide by, so its Sharpe ratio is undefined.
         self.sharpe = (excess_return / self.annual_st_dev
                        if 0 < self.annual_st_dev else float("nan"))
@@ -88,11 +93,13 @@ class RollingMetrics(BacktestMetrics):
             self.max_drawdown = 1.0  # everything was lost
 
     def compute_annual_return(self):
-        """Annualized compounded return, or exactly -100% when all capital is lost.
+        """Annualized compounded return, or exactly -100% when all capital is
+        lost.
 
         BacktestMetrics raises (1 + total_return) to a fractional power. For a
         total return at or below -100% that base is zero or negative, which in
-        Python yields 0, a complex number, or NaN depending on the dtype, so the
+        Python yields 0, a complex number, or NaN depending on the dtype, so
+        the
         figure silently stops being a return. Losing everything is -100%.
 
         >>> metrics = RollingMetrics()
@@ -137,8 +144,11 @@ class RollingMetrics(BacktestMetrics):
         super().print_metrics()
         print(f"Sharpe ratio: {self.sharpe:.2f}")
         if self.wipeout_date is not None:
-            print(f"  WIPED OUT on {self.wipeout_date.date()}: metrics above cover only "
-                  "the days up to that date")
+            print(
+                f"  WIPED OUT on {self.wipeout_date.date()}: metrics above "
+                "cover only "
+                "the days up to that date"
+            )
 
 
 def sp500_universe(history):
@@ -216,7 +226,8 @@ class RollingBacktester:
         self.universe = universe
 
     def set_transaction_costs(self, cost_bps):
-        """Proportional cost in basis points of the value traded, buys and sells alike.
+        """Proportional cost in basis points of the value traded, buys and
+        sells alike.
 
         >>> backtester = RollingBacktester()
         >>> backtester.set_transaction_costs(10)
@@ -237,7 +248,8 @@ class RollingBacktester:
         self.rebalance_dates = set(dates.groupby(periods).max())
 
     def compute_window(self, day, date):
-        """Trailing returns up to today's close, restricted to today's universe.
+        """Trailing returns up to today's close, restricted to today's
+        universe.
 
         >>> backtester = example_backtester()
         >>> backtester.set_universe(lambda date: {2})
@@ -273,13 +285,15 @@ class RollingBacktester:
             if date in self.rebalance_dates and self.lookback <= day + 1:
                 window = self.compute_window(day, date)
                 # Strategies may drop permnos (missing data, not in universe):
-                # those are held at zero, so every strategy fits the same frame.
+                # those are held at zero, so every strategy
+                # fits the same frame.
                 weights = self.strategy.compute_weights(window).reindex(
                     self.returns.columns, fill_value=0.0)
                 self.rebalances_done.append(date)
 
     def compute_trades(self):
-        """Share of the portfolio traded on each day: the sum of |weight changes|.
+        """Share of the portfolio traded on each day: the sum of |weight
+        changes|.
 
         Selling all of A to buy B counts as 200% (100% sold plus 100% bought),
         which is what a cost per unit of value traded needs. The first trade
@@ -304,16 +318,22 @@ class RollingBacktester:
         # the first rebalance have zero positions and zero returns, which
         # would drag the annual return and st-dev towards zero.
         if not self.rebalances_done:
-            raise ValueError("No rebalance happened: the lookback is longer than the data.")
+            raise ValueError(
+                "No rebalance happened: the lookback is longer than the data."
+            )
         invested = self.positions.index > self.rebalances_done[0]
         positions = self.positions.loc[invested]
         returns = self.returns.loc[invested]
 
         # Caveat: a held permno with a NaN return (e.g. after delisting) is
-        # skipped by sum(), so its weight earns zero instead of its true return.
-        self.missing_weight = (positions.where(returns.isna(), 0.0).abs().sum(axis=1)).max()
+        # skipped by sum(), so its weight earns zero instead of its
+        # true return.
+        self.missing_weight = (
+            positions.where(returns.isna(), 0.0).abs().sum(axis=1)
+        ).max()
 
-        # Costs are charged on the first day the new weights are held. Subtracting
+        # Costs are charged on the first day the new weights are
+        # held. Subtracting
         # them from that day's return ignores the cost-times-return cross term,
         # which is a fraction of a basis point.
         self.costs = self.trades.loc[invested] * self.cost_bps * BASIS_POINT
@@ -324,7 +344,8 @@ class RollingBacktester:
         self.strategy_metrics.set_returns(gross_returns - self.costs)
 
     def compute_turnover(self):
-        """Mean share traded per rebalance, excluding the first entry from cash.
+        """Mean share traded per rebalance, excluding the first entry from
+        cash.
 
         Weights are held flat between rebalances, so this is turnover from
         re-optimizing only. Real holdings also drift with returns, so a
@@ -335,9 +356,14 @@ class RollingBacktester:
         0.0
         """
         rebalance_days = self.positions.index.get_indexer(self.rebalances_done)
-        # Weights chosen at a rebalance close are first held, and traded, a day later.
-        trade_days = [day + 1 for day in rebalance_days[1:] if day + 1 < len(self.trades)]
-        self.turnover = self.trades.iloc[trade_days].mean() if trade_days else 0.0
+        # Weights chosen at a rebalance close are first held, and
+        # traded, a day later.
+        trade_days = [
+            day + 1 for day in rebalance_days[1:] if day + 1 < len(self.trades)
+        ]
+        self.turnover = (
+            self.trades.iloc[trade_days].mean() if trade_days else 0.0
+        )
 
     def run(self):
         """Rebalance dates, positions, trades, returns and turnover, in order.
@@ -377,7 +403,9 @@ class RollingBacktester:
             "Annual cost": self.annual_cost(),
             "Rebalances": len(self.rebalances_done),
             "Max gross": float(self.positions.abs().sum(axis=1).max()),
-            "Wiped out": metrics.wipeout_date.date() if metrics.wipeout_date else "",
+            "Wiped out": (
+                metrics.wipeout_date.date() if metrics.wipeout_date else ""
+            ),
         }
 
     def print_results(self):
@@ -397,8 +425,11 @@ class RollingBacktester:
         print(f"Rebalances: {len(self.rebalances_done)}")
         print(f"Largest weight on a missing return: {self.missing_weight:.1%}")
         if self.cost_bps:
-            print(f"Transaction costs at {self.cost_bps:g} bp: {self.annual_cost():.2%} a year "
-                  f"(Sharpe before costs {self.gross_metrics.sharpe:.2f})")
+            print(
+                f"Transaction costs at {self.cost_bps:g} bp: "
+                f"{self.annual_cost():.2%} a year "
+                f"(Sharpe before costs {self.gross_metrics.sharpe:.2f})"
+            )
 
 
 def example_returns():
@@ -433,7 +464,8 @@ def example_backtester(cost_bps=0.0):
 class StrategyComparison:
     """Runs several strategies through identical RollingBacktester settings.
 
-    strategies: dict of name -> Strategy. A dict rather than a list, because two
+    strategies: dict of name -> Strategy. A dict rather than a list, because
+    two
     strategies can share a class (tangency with and without shorts) and the
     table needs a label for each. Every strategy gets the same returns,
     universe, windows and costs, so differences come from the weights alone.
@@ -447,7 +479,14 @@ class StrategyComparison:
         """
         self.strategies = strategies
 
-    def run(self, returns, lookback, rebalance_frequency, universe=None, cost_bps=0.0):
+    def run(
+        self,
+        returns,
+        lookback,
+        rebalance_frequency,
+        universe=None,
+        cost_bps=0.0,
+    ):
         """Runs every strategy with identical settings.
 
         >>> from equal_weight import EqualWeightStrategy
@@ -467,10 +506,17 @@ class StrategyComparison:
             backtester.run()
             self.backtesters[name] = backtester
 
-        self.positions = {name: bt.positions for name, bt in self.backtesters.items()}
-        # Daily returns net of costs, one column per strategy, for plots and bootstraps.
+        self.positions = {
+            name: bt.positions for name, bt in self.backtesters.items()
+        }
+        # Daily returns net of costs, one column per strategy, for
+        # plots and bootstraps.
         self.returns = pd.DataFrame(
-            {name: bt.strategy_metrics.returns for name, bt in self.backtesters.items()})
+            {
+                name: bt.strategy_metrics.returns
+                for name, bt in self.backtesters.items()
+            }
+        )
         self.results = pd.DataFrame(
             {name: bt.summary() for name, bt in self.backtesters.items()}).T
 

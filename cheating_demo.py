@@ -37,10 +37,12 @@ def quarter_winners(returns):
 
 
 class PeekingStrategy(Strategy):
-    """Holds this quarter's winners, which is only knowable at the quarter's end."""
+    """Holds this quarter's winners, which is only knowable at the quarter's
+    end."""
 
     def generate_positions(self, prices):
-        """backtester15 interface: positions for every day, from the full history.
+        """backtester15 interface: positions for every day, from the full
+        history.
 
         >>> dates = pd.bdate_range("2020-01-01", periods=3)
         >>> values = np.arange(1.0, 19.0).reshape(3, 6)
@@ -54,19 +56,22 @@ class PeekingStrategy(Strategy):
         return winners.loc[quarters].set_axis(prices.index).astype(float)
 
     def compute_weights(self, window):
-        """RollingBacktester interface: the coming quarter is not in the window.
+        """RollingBacktester interface: the coming quarter is not in the
+        window.
 
         >>> dates = pd.bdate_range("2020-01-01", periods=1)
         >>> window = pd.DataFrame({1: [0.01]}, index=dates)
-        >>> PeekingStrategy().compute_weights(window)
+        >>> PeekingStrategy().compute_weights(window)  # doctest: +ELLIPSIS
         Traceback (most recent call last):
-        LookupError: Window ends on 2020-01-01: next quarter's returns are not in it.
+        LookupError: Window ends on 2020-01-01: ...
         """
         today = window.index[-1]
         future = window.loc[window.index > today]
         if future.empty:
             raise LookupError(
-                f"Window ends on {today.date()}: next quarter's returns are not in it.")
+                f"Window ends on {today.date()}: next quarter's returns are "
+                "not in it."
+            )
         return pd.Series(dtype=float)  # never reached
 
 
@@ -146,14 +151,23 @@ if __name__ == "__main__":
     rng = np.random.default_rng(0)
     dates = pd.bdate_range("2015-01-01", "2020-12-31")
     permnos = list(range(10001, 10031))
-    returns = pd.DataFrame(rng.normal(0.0004, 0.015, (len(dates), len(permnos))),
-                           index=dates, columns=permnos)
+    returns = pd.DataFrame(
+        rng.normal(0.0004, 0.015, (len(dates), len(permnos))),
+        index=dates,
+        columns=permnos,
+    )
 
-    print_row("Old engine, peeking at this quarter", run_old_engine(returns, PeekingStrategy()))
+    print_row(
+        "Old engine, peeking at this quarter",
+        run_old_engine(returns, PeekingStrategy()),
+    )
     try:
         run_rolling_engine(returns, PeekingStrategy())
     except LookupError as error:
-        print(f"{'Rolling engine, peeking at this quarter':<42} cannot run: {error}")
+        print(
+            f"{'Rolling engine, peeking at this quarter':<42} cannot run: "
+            f"{error}"
+        )
     print_row("Rolling engine, last quarter's winners",
               run_rolling_engine(returns, MomentumStrategy()))
     print_row("Rolling engine, equal weight (1/N)",
